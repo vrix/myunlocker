@@ -82,6 +82,7 @@ public sealed class MainForm : Form
     public MainForm(string? initialPath)
     {
         Text = $"MyUnlocker {Application.ProductVersion}";
+        Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Font = new Font("Segoe UI", 10F);
         ForeColor = TextColor;
         BackColor = CanvasColor;
