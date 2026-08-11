@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="MyUnlocker/MyUnlocker.csproj" />
+  <Project Path="MyUnlocker.Tests/MyUnlocker.Tests.csproj" />
+</Solution>
