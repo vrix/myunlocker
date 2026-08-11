@@ -18,8 +18,8 @@ public sealed class MainForm : Form
         BorderStyle = BorderStyle.None,
         Anchor = AnchorStyles.Left | AnchorStyles.Right,
         AutoSize = false,
-        Height = 30,
-        Font = new Font("Segoe UI", 11F),
+        Height = 34,
+        Font = new Font("Segoe UI", 12.5F),
         PlaceholderText = "选择或拖入无法删除的文件/目录"
     };
     private readonly RoundedButton _browse = CreateButton("选择文件", PrimaryColor, Color.White, PrimaryColor, 142);
@@ -51,17 +51,17 @@ public sealed class MainForm : Form
         BorderStyle = BorderStyle.None,
         CellBorderStyle = DataGridViewCellBorderStyle.Single,
         ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single,
-        ColumnHeadersHeight = 52,
+        ColumnHeadersHeight = 60,
         ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
         EnableHeadersVisualStyles = false,
         GridColor = Color.FromArgb(229, 232, 235),
         MultiSelect = false,
         RowHeadersVisible = false,
-        RowTemplate = { Height = 58 },
+        RowTemplate = { Height = 70 },
         SelectionMode = DataGridViewSelectionMode.FullRowSelect,
         BackColor = Color.White,
         ForeColor = TextColor,
-        Font = new Font("Segoe UI", 10.5F)
+        Font = new Font("Segoe UI", 11.5F)
     };
     private readonly Label _status = new()
     {
@@ -153,10 +153,10 @@ public sealed class MainForm : Form
         void PositionPathBox()
         {
             const int horizontalInset = 16;
-            const int height = 30;
+            const int height = 34;
             _path.Bounds = new Rectangle(
                 horizontalInset,
-                Math.Max(1, (pathBorder.ClientSize.Height - height) / 2 + 2),
+                Math.Max(1, (pathBorder.ClientSize.Height - height) / 2 + 3),
                 Math.Max(1, pathBorder.ClientSize.Width - horizontalInset * 2),
                 height);
         }
@@ -235,12 +235,22 @@ public sealed class MainForm : Form
         {
             Dock = DockStyle.Fill,
             BackColor = Color.White,
-            BorderColor = Color.FromArgb(204, 209, 214),
-            CornerRadius = 7,
+            BorderColor = Color.FromArgb(211, 216, 221),
+            CornerRadius = 10,
             Padding = new Padding(2)
         };
         gridBorder.Controls.Add(_processes);
         AddEdgeBorders(gridBorder, gridBorder.BorderColor);
+        void UpdateGridRegion()
+        {
+            if (_processes.Width <= 1 || _processes.Height <= 1) return;
+            using var path = RoundedPanel.CreatePath(
+                new Rectangle(0, 0, _processes.Width - 1, _processes.Height - 1),
+                8);
+            _processes.Region = new Region(path);
+        }
+        _processes.SizeChanged += (_, _) => UpdateGridRegion();
+        UpdateGridRegion();
 
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Color.Transparent, ColumnCount = 1, RowCount = 2 };
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
@@ -310,10 +320,11 @@ public sealed class MainForm : Form
             .ToArray();
         void PositionEdges()
         {
-            edges[0].Bounds = new Rectangle(0, 0, host.ClientSize.Width, 1);
-            edges[1].Bounds = new Rectangle(0, Math.Max(0, host.ClientSize.Height - 2), host.ClientSize.Width, 1);
-            edges[2].Bounds = new Rectangle(0, 0, 1, host.ClientSize.Height);
-            edges[3].Bounds = new Rectangle(Math.Max(0, host.ClientSize.Width - 1), 0, 1, host.ClientSize.Height);
+            const int cornerInset = 9;
+            edges[0].Bounds = new Rectangle(cornerInset, 0, Math.Max(1, host.ClientSize.Width - cornerInset * 2), 1);
+            edges[1].Bounds = new Rectangle(cornerInset, Math.Max(0, host.ClientSize.Height - 2), Math.Max(1, host.ClientSize.Width - cornerInset * 2), 1);
+            edges[2].Bounds = new Rectangle(0, cornerInset, 1, Math.Max(1, host.ClientSize.Height - cornerInset * 2));
+            edges[3].Bounds = new Rectangle(Math.Max(0, host.ClientSize.Width - 1), cornerInset, 1, Math.Max(1, host.ClientSize.Height - cornerInset * 2));
         }
         host.Controls.AddRange(edges);
         foreach (var edge in edges)
@@ -349,9 +360,9 @@ public sealed class MainForm : Form
         {
             BackColor = Color.FromArgb(250, 250, 250),
             ForeColor = TextColor,
-            Font = new Font("Segoe UI Semibold", 10.5F),
+            Font = new Font("Segoe UI Semibold", 11.5F),
             Alignment = DataGridViewContentAlignment.MiddleLeft,
-            Padding = new Padding(10, 0, 0, 0),
+            Padding = new Padding(16, 0, 0, 0),
             SelectionBackColor = Color.FromArgb(250, 250, 250),
             SelectionForeColor = TextColor
         };
@@ -359,14 +370,14 @@ public sealed class MainForm : Form
         {
             BackColor = Color.White,
             ForeColor = TextColor,
-            SelectionBackColor = Color.FromArgb(232, 247, 249),
+            SelectionBackColor = Color.FromArgb(238, 248, 250),
             SelectionForeColor = TextColor,
             Alignment = DataGridViewContentAlignment.MiddleLeft,
-            Padding = new Padding(10, 0, 0, 0)
+            Padding = new Padding(16, 0, 0, 0)
         };
         var selectionColumn = new DataGridViewCheckBoxColumn
         {
-            Width = 56,
+            Width = 74,
             AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
             FlatStyle = FlatStyle.Flat,
             Resizable = DataGridViewTriState.False
@@ -378,7 +389,7 @@ public sealed class MainForm : Form
         _processes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "PID", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 19 });
         _processes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "进程名", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 22 });
         _processes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "类型", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 25 });
-        _processes.CellPainting += PaintSelectionHeader;
+        _processes.CellPainting += PaintSelectionColumn;
         _processes.CellPainting += PaintProcessCell;
         _processes.ColumnHeaderMouseClick += (_, e) =>
         {
@@ -399,20 +410,40 @@ public sealed class MainForm : Form
         };
     }
 
-    private static void PaintSelectionHeader(object? sender, DataGridViewCellPaintingEventArgs e)
+    private static void PaintSelectionColumn(object? sender, DataGridViewCellPaintingEventArgs e)
     {
-        if (e.RowIndex != -1 || e.ColumnIndex != 0 || e.Graphics is not { } graphics) return;
-        e.Paint(e.CellBounds, DataGridViewPaintParts.Background | DataGridViewPaintParts.Border);
-        const int size = 18;
+        if (e.ColumnIndex != 0 || e.Graphics is not { } graphics) return;
+        var parts = DataGridViewPaintParts.Background | DataGridViewPaintParts.Border;
+        if (e.RowIndex >= 0)
+            parts |= DataGridViewPaintParts.SelectionBackground | DataGridViewPaintParts.Focus;
+        e.Paint(e.CellBounds, parts);
+        const int size = 22;
         var bounds = new Rectangle(
             e.CellBounds.Left + (e.CellBounds.Width - size) / 2,
             e.CellBounds.Top + (e.CellBounds.Height - size) / 2,
             size,
             size);
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var path = RoundedPanel.CreatePath(bounds, 4);
-        using var pen = new Pen(Color.FromArgb(145, 151, 157), 1.4F);
+        using var path = RoundedPanel.CreatePath(bounds, 5);
+        using var fill = new SolidBrush(Color.White);
+        using var pen = new Pen(Color.FromArgb(151, 157, 163), 1.4F);
+        graphics.FillPath(fill, path);
         graphics.DrawPath(pen, path);
+        if (e.RowIndex >= 0 && e.Value is true)
+        {
+            using var checkPen = new Pen(PrimaryColor, 2F)
+            {
+                StartCap = LineCap.Round,
+                EndCap = LineCap.Round,
+                LineJoin = LineJoin.Round
+            };
+            graphics.DrawLines(checkPen,
+            [
+                new PointF(bounds.Left + 5F, bounds.Top + 11F),
+                new PointF(bounds.Left + 9F, bounds.Top + 15F),
+                new PointF(bounds.Left + 17F, bounds.Top + 7F)
+            ]);
+        }
         e.Handled = true;
     }
 
@@ -426,13 +457,13 @@ public sealed class MainForm : Form
         if (_processes.Rows[e.RowIndex].Tag is LockingProcess process &&
             _processIcons.TryGetValue(process.ProcessId, out var icon))
         {
-            const int iconSize = 24;
+            const int iconSize = 32;
             graphics.DrawImage(icon, new Rectangle(
                 textX,
                 e.CellBounds.Top + (e.CellBounds.Height - iconSize) / 2,
                 iconSize,
                 iconSize));
-            textX += iconSize + 10;
+            textX += iconSize + 12;
         }
         var selected = (e.State & DataGridViewElementStates.Selected) != 0;
         var color = selected ? _processes.DefaultCellStyle.SelectionForeColor : _processes.DefaultCellStyle.ForeColor;
@@ -533,6 +564,8 @@ public sealed class MainForm : Form
                 var index = _processes.Rows.Add(true, process.DisplayName, process.ProcessId, process.Name, process.Type);
                 _processes.Rows[index].Tag = process;
             }
+            _processes.ClearSelection();
+            _processes.CurrentCell = null;
             _scanBadge.Visible = true;
             _status.Text = found.Count > 0
                 ? $"找到 {found.Count} 个占用进程，请保存工作后再结束进程。"
