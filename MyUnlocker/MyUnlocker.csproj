@@ -6,7 +6,20 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>myunlocker.ico</ApplicationIcon>
     <AssemblyName>MyUnlocker</AssemblyName>
     <RootNamespace>MyUnlocker</RootNamespace>
+    <Version>1.0.0</Version>
+    <InformationalVersion>1.0.0</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Title>MyUnlocker</Title>
+    <Product>MyUnlocker</Product>
+    <Authors>vrix.yan</Authors>
+    <Company></Company>
+    <GenerateAssemblyCompanyAttribute>false</GenerateAssemblyCompanyAttribute>
+    <Description>Windows 文件占用进程查找与解锁删除工具</Description>
+    <Copyright>Copyright © 2026 cn.damaho. All rights reserved.</Copyright>
   </PropertyGroup>
 </Project>

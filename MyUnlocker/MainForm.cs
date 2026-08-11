@@ -1,14 +1,10 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Text;
 
 namespace MyUnlocker;
 
 public sealed class MainForm : Form
 {
-    private const int WmDropFiles = 0x0233;
-    private const uint MsgFilterAllow = 1;
     private readonly TextBox _path = new() { Dock = DockStyle.Fill, PlaceholderText = "选择或拖入无法删除的文件/目录" };
     private readonly Button _browse = new() { Text = "浏览…", AutoSize = true };
     private readonly Button _browseFolder = new() { Text = "选择目录…", AutoSize = true };
@@ -18,12 +14,13 @@ public sealed class MainForm : Form
     private readonly Button _killAndDelete = new() { Text = "解锁并删除", AutoSize = true, BackColor = Color.FromArgb(218, 70, 70), ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
     private readonly Button _installMenu = new() { Text = "添加右键菜单", AutoSize = true };
     private readonly Button _removeMenu = new() { Text = "移除右键菜单", AutoSize = true };
+    private readonly Button _about = new() { Text = "关于", AutoSize = true };
     private readonly ListView _processes = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, CheckBoxes = true };
     private readonly Label _status = new() { AutoSize = true, ForeColor = Color.DimGray };
 
     public MainForm(string? initialPath)
     {
-        Text = "MyUnlocker";
+        Text = $"MyUnlocker {Application.ProductVersion}";
         MinimumSize = new Size(720, 430);
         Size = new Size(820, 500);
         StartPosition = FormStartPosition.CenterScreen;
@@ -43,7 +40,7 @@ public sealed class MainForm : Form
         pathRow.Controls.Add(_browseFolder, 2, 0);
 
         var actions = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 8, 0, 8) };
-        actions.Controls.AddRange([_scan, _kill, _delete, _killAndDelete, _installMenu, _removeMenu]);
+        actions.Controls.AddRange([_scan, _kill, _delete, _killAndDelete, _installMenu, _removeMenu, _about]);
 
         var header = new Label
         {
@@ -88,11 +85,12 @@ public sealed class MainForm : Form
         _killAndDelete.Click += async (_, _) => await KillSelectedAsync(deleteAfter: true);
         _installMenu.Click += (_, _) => RegisterContextMenu();
         _removeMenu.Click += (_, _) => UnregisterContextMenu();
+        _about.Click += (_, _) => ShowAbout();
         _path.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) await ScanAsync(); };
         EnableManagedDrop(this);
 
         if (!string.IsNullOrWhiteSpace(initialPath))
-            _path.Text = Path.GetFullPath(initialPath.Trim('"'));
+            _path.Text = MappedPathResolver.Resolve(initialPath);
         UpdateContextMenuButtons();
     }
 
@@ -101,34 +99,6 @@ public sealed class MainForm : Form
         base.OnShown(e);
         if (TargetOperations.Exists(_path.Text))
             await ScanAsync();
-    }
-
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        DragAcceptFiles(Handle, true);
-        ChangeWindowMessageFilterEx(Handle, WmDropFiles, MsgFilterAllow, IntPtr.Zero);
-        ChangeWindowMessageFilterEx(Handle, 0x0049, MsgFilterAllow, IntPtr.Zero);
-        ChangeWindowMessageFilterEx(Handle, 0x004A, MsgFilterAllow, IntPtr.Zero);
-    }
-
-    protected override void OnHandleDestroyed(EventArgs e)
-    {
-        DragAcceptFiles(Handle, false);
-        base.OnHandleDestroyed(e);
-    }
-
-    protected override void WndProc(ref Message message)
-    {
-        if (message.Msg == WmDropFiles)
-        {
-            var path = ReadFirstDroppedPath(message.WParam);
-            DragFinish(message.WParam);
-            if (path is not null)
-                SelectDroppedPath(path);
-            return;
-        }
-        base.WndProc(ref message);
     }
 
     private void EnableManagedDrop(Control control)
@@ -154,15 +124,6 @@ public sealed class MainForm : Form
         }));
     }
 
-    private static string? ReadFirstDroppedPath(IntPtr dropHandle)
-    {
-        var length = DragQueryFile(dropHandle, 0, null, 0);
-        if (length == 0)
-            return null;
-        var path = new StringBuilder((int)length + 1);
-        return DragQueryFile(dropHandle, 0, path, path.Capacity) == 0 ? null : path.ToString();
-    }
-
     private void Browse()
     {
         using var dialog = new OpenFileDialog { Title = "选择无法删除的文件", CheckFileExists = false };
@@ -179,10 +140,11 @@ public sealed class MainForm : Form
 
     private async Task ScanAsync()
     {
-        var path = _path.Text.Trim().Trim('"');
+        var path = MappedPathResolver.Resolve(_path.Text);
+        _path.Text = path;
         if (!TargetOperations.Exists(path))
         {
-            MessageBox.Show(this, "请选择一个存在的文件或目录。目录也可以直接从资源管理器拖进窗口。", "目标不存在", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, "目标不存在，或当前账户无法访问该位置。请检查网络连接和共享权限。", "无法访问目标", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -200,7 +162,11 @@ public sealed class MainForm : Form
                 };
                 _processes.Items.Add(item);
             }
-            _status.Text = found.Count == 0 ? "未发现已注册的占用进程；可以直接尝试删除。" : $"找到 {found.Count} 个占用进程。";
+            _status.Text = found.Count > 0
+                ? $"找到 {found.Count} 个占用进程。"
+                : path.StartsWith(@"\\", StringComparison.Ordinal)
+                    ? "未发现本机占用进程；服务器或其他电脑上的占用需在文件服务器端处理。"
+                    : "未发现已注册的占用进程；可以直接尝试删除。";
         }
         catch (Exception ex)
         {
@@ -227,14 +193,23 @@ public sealed class MainForm : Form
 
             SetBusy(true, "正在结束进程…");
             var failures = new List<string>();
+            var needsElevation = new List<LockingProcess>();
             await Task.Run(() =>
             {
                 foreach (var process in selected)
                 {
                     try { TargetOperations.Kill(process.ProcessId); }
+                    catch (Exception ex) when (ElevatedOperations.IsAccessDenied(ex)) { needsElevation.Add(process); }
                     catch (Exception ex) { failures.Add($"{process.DisplayName}: {ex.Message}"); }
                 }
             });
+            if (needsElevation.Count > 0)
+            {
+                _status.Text = "部分进程需要管理员权限，等待 UAC 授权…";
+                var elevated = await Task.Run(() => ElevatedOperations.Kill(needsElevation.Select(process => process.ProcessId)));
+                if (!elevated)
+                    failures.Add("管理员操作未完成：授权被取消，或进程拒绝结束。");
+            }
             SetBusy(false);
 
             if (failures.Count > 0)
@@ -253,7 +228,8 @@ public sealed class MainForm : Form
 
     private void DeleteTarget()
     {
-        var path = _path.Text.Trim().Trim('"');
+        var path = MappedPathResolver.Resolve(_path.Text);
+        _path.Text = path;
         if (!TargetOperations.Exists(path))
         {
             _status.Text = "目标已不存在。";
@@ -267,14 +243,27 @@ public sealed class MainForm : Form
         try
         {
             TargetOperations.Delete(path);
-            _processes.Items.Clear();
-            _status.Text = "删除成功。";
-            MessageBox.Show(this, "目标已删除。", "完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            ShowDeleteSuccess();
+        }
+        catch (Exception ex) when (ElevatedOperations.IsAccessDenied(ex))
+        {
+            _status.Text = "删除需要管理员权限，等待 UAC 授权…";
+            if (ElevatedOperations.Delete(path))
+                ShowDeleteSuccess();
+            else
+                ShowError("删除失败", new InvalidOperationException("管理员操作未完成：授权被取消，目标仍被占用，或权限仍然不足。", ex));
         }
         catch (Exception ex)
         {
             ShowError("删除失败", ex);
         }
+    }
+
+    private void ShowDeleteSuccess()
+    {
+        _processes.Items.Clear();
+        _status.Text = "删除成功。";
+        MessageBox.Show(this, "目标已删除。", "完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     private void RegisterContextMenu()
@@ -289,6 +278,15 @@ public sealed class MainForm : Form
         {
             ShowError("添加右键菜单失败", ex);
         }
+    }
+
+    private void ShowAbout()
+    {
+        MessageBox.Show(this,
+            $"MyUnlocker\n版本：{Application.ProductVersion}\n\n作者：vrix.yan\n邮箱：vrix@163.com\n版权：© 2026 cn.damaho",
+            "关于 MyUnlocker",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information);
     }
 
     private void UnregisterContextMenu()
@@ -312,18 +310,6 @@ public sealed class MainForm : Form
         _removeMenu.Enabled = registered;
     }
 
-    [DllImport("shell32.dll")]
-    private static extern void DragAcceptFiles(IntPtr window, bool accept);
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern uint DragQueryFile(IntPtr dropHandle, uint fileIndex, StringBuilder? fileName, int characterCount);
-
-    [DllImport("shell32.dll")]
-    private static extern void DragFinish(IntPtr dropHandle);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool ChangeWindowMessageFilterEx(IntPtr window, uint message, uint action, IntPtr changeFilterStruct);
-
     private void SetBusy(bool busy, string? status = null)
     {
         UseWaitCursor = busy;
@@ -338,10 +324,7 @@ public sealed class MainForm : Form
 
     private void ShowError(string title, Exception ex)
     {
-        var hint = ex is UnauthorizedAccessException or Win32Exception
-            ? Environment.NewLine + Environment.NewLine + "可尝试以管理员身份运行。"
-            : string.Empty;
-        MessageBox.Show(this, ex.Message + hint, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        MessageBox.Show(this, ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
         _status.Text = title + "。";
     }
 

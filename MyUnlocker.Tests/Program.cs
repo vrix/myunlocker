@@ -2,6 +2,9 @@ using MyUnlocker;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
+if (HandleScanCoordinator.TryRunWorkerCommand(args, out var workerExitCode))
+    return workerExitCode;
+
 if (args is ["scan", var scanPath])
 {
     foreach (var process in LockDetector.FindLockingProcesses(scanPath))
@@ -32,6 +35,19 @@ Run("右键菜单命令正确引用路径", () =>
 {
     var command = ShellIntegration.BuildCommand(@"C:\Program Files\MyUnlocker\MyUnlocker.exe");
     Assert(command == "\"C:\\Program Files\\MyUnlocker\\MyUnlocker.exe\" \"%1\"", "命令行引用不正确");
+});
+
+Run("映射盘路径转换为 UNC", () =>
+{
+    var path = MappedPathResolver.Combine(@"\\server\share", @"Z:\folder name\a.txt");
+    Assert(path == @"\\server\share\folder name\a.txt", "UNC 路径转换不正确");
+});
+
+Run("管理员删除命令模式", () =>
+{
+    var path = Path.GetTempFileName();
+    var handled = ElevatedOperations.TryRunCommand(["--elevated-delete", path], out var exitCode);
+    Assert(handled && exitCode == 0 && !File.Exists(path), "管理员删除命令未完成");
 });
 
 Run("删除文件", () =>
@@ -123,6 +139,9 @@ Run("检测直接占用空目录的进程", () =>
     try
     {
         Assert(holder.StandardOutput.ReadLine() == "READY", "目录占用测试进程未就绪");
+        var candidates = HandleScanner.GetCandidateProcessIds(directory);
+        Assert(candidates.Contains(holder.Id), "目录占用进程未进入候选列表");
+        Assert(HandleScanner.ProcessHasHandle(directory, holder.Id), "按 PID 扫描未匹配目录句柄");
         var locking = LockDetector.FindLockingProcesses(directory);
         Assert(locking.Any(p => p.ProcessId == holder.Id), "未找到直接占用空目录的进程");
     }

@@ -4,11 +4,15 @@ public static class LockDetector
 {
     public static IReadOnlyList<LockingProcess> FindLockingProcesses(string path)
     {
+        if (path.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            try { return RestartManager.FindLockingProcesses(path); }
+            catch { return []; }
+        }
+
         var restartManager = RestartManager.FindLockingProcesses(path);
-        var handles = HandleScanner.FindLockingProcesses(path);
-        return restartManager.Concat(handles)
-            .DistinctBy(process => process.ProcessId)
-            .OrderBy(process => process.DisplayName, StringComparer.CurrentCultureIgnoreCase)
-            .ToArray();
+        return restartManager.Count > 0
+            ? restartManager
+            : HandleScanCoordinator.FindLockingProcesses(path);
     }
 }

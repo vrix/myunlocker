@@ -5,6 +5,17 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (HandleScanCoordinator.TryRunWorkerCommand(args, out var workerExitCode))
+        {
+            Environment.ExitCode = workerExitCode;
+            return;
+        }
+        if (ElevatedOperations.TryRunCommand(args, out var elevatedExitCode))
+        {
+            Environment.ExitCode = elevatedExitCode;
+            return;
+        }
+
         ApplicationConfiguration.Initialize();
         if (args is ["--register-context-menu"])
         {

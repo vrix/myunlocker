@@ -7,6 +7,10 @@ namespace MyUnlocker;
 
 public static class HandleScanner
 {
+    private static readonly HashSet<string> PriorityProcessNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "adb", "dart", "dartvm", "flutter", "java", "javaw", "gradle", "node", "python", "pythonw"
+    };
     private const int SystemExtendedHandleInformation = 64;
     private const int StatusInfoLengthMismatch = unchecked((int)0xC0000004);
     private const uint ProcessDuplicateHandle = 0x0040;
@@ -15,66 +19,112 @@ public static class HandleScanner
     private const uint FileFlagBackupSemantics = 0x02000000;
     private const uint ShareAll = 0x00000001 | 0x00000002 | 0x00000004;
 
-    public static IReadOnlyList<LockingProcess> FindLockingProcesses(string path)
+    public static IReadOnlyList<int> GetCandidateProcessIds(string path)
     {
-        path = Path.GetFullPath(path);
-        using var target = CreateFile(path, 0, ShareAll, IntPtr.Zero, OpenExisting, FileFlagBackupSemantics, IntPtr.Zero);
-        if (target.IsInvalid)
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "无法打开目标进行句柄扫描。 ");
-
-        var targetId = GetFileId(target);
+        using var target = OpenTarget(path);
         var handles = GetHandles();
-        var ownPid = (nuint)Environment.ProcessId;
-        var ownHandle = (nuint)target.DangerousGetHandle();
-        var typeIndex = handles.FirstOrDefault(h => h.UniqueProcessId == ownPid && h.HandleValue == ownHandle).ObjectTypeIndex;
+        var typeIndex = GetFileTypeIndex(handles, target);
         if (typeIndex == 0)
             return [];
 
-        var processHandles = new Dictionary<nuint, IntPtr>();
-        var result = new Dictionary<int, LockingProcess>();
+        var groups = handles
+            .Where(entry => IsCandidate(entry, typeIndex, Environment.ProcessId))
+            .GroupBy(entry => entry.UniqueProcessId)
+            .Select(group => new
+            {
+                ProcessId = checked((int)group.Key),
+                HandleCount = group.Count(),
+                StartTime = GetProcessStartTime(group.Key)
+            })
+            .ToArray();
+        var fewHandlesFirst = groups.OrderBy(group => group.HandleCount).ThenByDescending(group => group.StartTime).ToArray();
+        var newestFirst = groups.OrderByDescending(group => group.StartTime).ToArray();
+        var priority = groups
+            .Where(group => IsPriorityProcess(group.ProcessId))
+            .OrderBy(group => group.HandleCount)
+            .Select(group => group.ProcessId);
+        var general = Enumerable.Range(0, groups.Length)
+            .SelectMany(index => new[] { fewHandlesFirst[index].ProcessId, newestFirst[index].ProcessId })
+            .Distinct();
+        return priority.Concat(general).Distinct()
+            .ToArray();
+    }
+
+    public static bool ProcessHasHandle(string path, int processId)
+    {
+        using var target = OpenTarget(path);
+        var targetId = GetFileId(target);
+        var handles = GetHandles();
+        var typeIndex = GetFileTypeIndex(handles, target);
+        if (typeIndex == 0)
+            return false;
+
+        var processHandle = OpenProcess(ProcessDuplicateHandle, false, (uint)processId);
+        if (processHandle == IntPtr.Zero)
+            return false;
+
         try
         {
-            foreach (var entry in handles)
+            foreach (var entry in handles.Where(entry =>
+                entry.UniqueProcessId == (nuint)processId && IsCandidate(entry, typeIndex, Environment.ProcessId)))
             {
-                if (entry.ObjectTypeIndex != typeIndex || entry.UniqueProcessId == ownPid)
-                    continue;
-
-                if (!processHandles.TryGetValue(entry.UniqueProcessId, out var processHandle))
-                {
-                    processHandle = OpenProcess(ProcessDuplicateHandle, false, (uint)entry.UniqueProcessId);
-                    processHandles[entry.UniqueProcessId] = processHandle;
-                }
-                if (processHandle == IntPtr.Zero ||
-                    !DuplicateHandle(processHandle, (IntPtr)entry.HandleValue, GetCurrentProcess(), out var duplicate, 0, false, DuplicateSameAccess))
+                if (!DuplicateHandle(processHandle, (IntPtr)entry.HandleValue, GetCurrentProcess(), out var duplicate, 0, false, DuplicateSameAccess))
                     continue;
 
                 using var duplicated = new SafeFileHandle(duplicate, ownsHandle: true);
-                if (GetFileType(duplicated) != 1 || !TryGetFileId(duplicated, out var fileId) || !fileId.Equals(targetId))
-                    continue;
-
-                var pid = checked((int)entry.UniqueProcessId);
-                result.TryAdd(pid, CreateProcess(pid));
+                if (GetFileType(duplicated) == 1 && TryGetFileId(duplicated, out var fileId) && fileId.Equals(targetId))
+                    return true;
             }
+            return false;
         }
         finally
         {
-            foreach (var handle in processHandles.Values)
-                if (handle != IntPtr.Zero) CloseHandle(handle);
+            CloseHandle(processHandle);
         }
-
-        return result.Values.OrderBy(p => p.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 
-    private static LockingProcess CreateProcess(int pid)
+    private static SafeFileHandle OpenTarget(string path)
+    {
+        var target = CreateFile(Path.GetFullPath(path), 0, ShareAll, IntPtr.Zero, OpenExisting, FileFlagBackupSemantics, IntPtr.Zero);
+        if (target.IsInvalid)
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "无法打开目标进行句柄扫描。 ");
+        return target;
+    }
+
+    private static ushort GetFileTypeIndex(SYSTEM_HANDLE_TABLE_ENTRY_INFO_EX[] handles, SafeFileHandle target)
+    {
+        var ownPid = (nuint)Environment.ProcessId;
+        var ownHandle = (nuint)target.DangerousGetHandle();
+        return handles.FirstOrDefault(entry => entry.UniqueProcessId == ownPid && entry.HandleValue == ownHandle).ObjectTypeIndex;
+    }
+
+    private static bool IsCandidate(SYSTEM_HANDLE_TABLE_ENTRY_INFO_EX entry, ushort typeIndex, int ownProcessId) =>
+        entry.ObjectTypeIndex == typeIndex && entry.UniqueProcessId != (nuint)ownProcessId &&
+        entry.UniqueProcessId > 4;
+
+    private static long GetProcessStartTime(nuint processId)
     {
         try
         {
-            using var process = Process.GetProcessById(pid);
-            return new LockingProcess(pid, process.ProcessName, process.MainWindowTitle, "目录句柄");
+            using var process = Process.GetProcessById(checked((int)processId));
+            return process.StartTime.Ticks;
         }
         catch
         {
-            return new LockingProcess(pid, $"PID {pid}", string.Empty, "目录句柄");
+            return 0;
+        }
+    }
+
+    private static bool IsPriorityProcess(int processId)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            return PriorityProcessNames.Contains(process.ProcessName);
+        }
+        catch
+        {
+            return false;
         }
     }
 
