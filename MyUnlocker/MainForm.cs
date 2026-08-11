@@ -31,13 +31,15 @@ public sealed class MainForm : Form
     private readonly RoundedButton _about = CreateButton("关于", Color.White, TextColor, BorderColor, 72, 38);
     private readonly RoundedLabel _scanBadge = new()
     {
-        Text = "扫描完成",
+        Text = "✓  扫描完成",
         AutoSize = true,
-        BackColor = Color.FromArgb(231, 248, 249),
-        ForeColor = PrimaryColor,
-        Font = new Font("Segoe UI", 9.5F),
-        Padding = new Padding(10, 6, 10, 6),
-        Margin = new Padding(12, 1, 0, 0),
+        BackColor = Color.FromArgb(235, 248, 249),
+        ForeColor = Color.FromArgb(12, 125, 139),
+        BorderColor = Color.FromArgb(199, 229, 232),
+        CornerRadius = 16,
+        Font = new Font("Segoe UI Semibold", 10.5F),
+        Padding = new Padding(12, 7, 12, 7),
+        Margin = new Padding(14, 9, 0, 0),
         Visible = false
     };
     private readonly DataGridView _processes = new()
@@ -59,6 +61,7 @@ public sealed class MainForm : Form
         RowHeadersVisible = false,
         RowTemplate = { Height = 70 },
         SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+        ShowCellToolTips = true,
         BackColor = Color.White,
         ForeColor = TextColor,
         Font = new Font("Segoe UI", 11.5F)
@@ -373,7 +376,8 @@ public sealed class MainForm : Form
             SelectionBackColor = Color.FromArgb(238, 248, 250),
             SelectionForeColor = TextColor,
             Alignment = DataGridViewContentAlignment.MiddleLeft,
-            Padding = new Padding(16, 0, 0, 0)
+            Padding = new Padding(16, 0, 0, 0),
+            WrapMode = DataGridViewTriState.False
         };
         var selectionColumn = new DataGridViewCheckBoxColumn
         {
@@ -391,6 +395,7 @@ public sealed class MainForm : Form
         _processes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "类型", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 25 });
         _processes.CellPainting += PaintSelectionColumn;
         _processes.CellPainting += PaintProcessCell;
+        _processes.CellToolTipTextNeeded += ShowFullCellTextWhenClipped;
         _processes.ColumnHeaderMouseClick += (_, e) =>
         {
             if (e.ColumnIndex != 0) return;
@@ -475,6 +480,28 @@ public sealed class MainForm : Form
             color,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
         e.Handled = true;
+    }
+
+    private void ShowFullCellTextWhenClipped(object? sender, DataGridViewCellToolTipTextNeededEventArgs e)
+    {
+        if (e.RowIndex < 0 || e.ColumnIndex <= 0) return;
+        var cell = _processes.Rows[e.RowIndex].Cells[e.ColumnIndex];
+        var text = Convert.ToString(cell.FormattedValue);
+        if (string.IsNullOrEmpty(text)) return;
+
+        var font = cell.InheritedStyle.Font ?? _processes.Font;
+        var requiredWidth = TextRenderer.MeasureText(
+            text,
+            font,
+            Size.Empty,
+            TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+        var availableWidth = cell.Size.Width - cell.InheritedStyle.Padding.Horizontal - 8;
+        if (e.ColumnIndex == 1 && _processes.Rows[e.RowIndex].Tag is LockingProcess process &&
+            _processIcons.ContainsKey(process.ProcessId))
+            availableWidth -= 44;
+
+        if (requiredWidth > availableWidth)
+            e.ToolTipText = text;
     }
 
     private void ClearProcessIcons()
@@ -996,12 +1023,44 @@ internal sealed class RoundedButton : Button
 
 internal sealed class RoundedLabel : Label
 {
-    public RoundedLabel() => Resize += (_, _) => UpdateRegion();
+    private Color _borderColor = Color.Transparent;
+    private int _cornerRadius = 10;
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color BorderColor
+    {
+        get => _borderColor;
+        set { _borderColor = value; Invalidate(); }
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public int CornerRadius
+    {
+        get => _cornerRadius;
+        set { _cornerRadius = value; UpdateRegion(); Invalidate(); }
+    }
+
+    public RoundedLabel()
+    {
+        DoubleBuffered = true;
+        Resize += (_, _) => UpdateRegion();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        using var path = RoundedPanel.CreatePath(
+            new Rectangle(1, 1, Math.Max(1, Width - 3), Math.Max(1, Height - 3)),
+            CornerRadius);
+        using var pen = new Pen(BorderColor, 1F);
+        e.Graphics.DrawPath(pen, path);
+    }
 
     private void UpdateRegion()
     {
         if (Width <= 0 || Height <= 0) return;
-        using var path = RoundedPanel.CreatePath(ClientRectangle, 10);
+        using var path = RoundedPanel.CreatePath(new Rectangle(0, 0, Width - 1, Height - 1), CornerRadius);
         Region = new Region(path);
     }
 }

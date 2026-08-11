@@ -9,11 +9,11 @@
     <ApplicationIcon>myunlocker.ico</ApplicationIcon>
     <AssemblyName>MyUnlocker</AssemblyName>
     <RootNamespace>MyUnlocker</RootNamespace>
-    <Version>1.0.8</Version>
-    <InformationalVersion>1.0.8</InformationalVersion>
+    <Version>1.0.9</Version>
+    <InformationalVersion>1.0.9</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AssemblyVersion>1.0.8.0</AssemblyVersion>
-    <FileVersion>1.0.8.0</FileVersion>
+    <AssemblyVersion>1.0.9.0</AssemblyVersion>
+    <FileVersion>1.0.9.0</FileVersion>
     <Title>MyUnlocker</Title>
     <Product>MyUnlocker</Product>
     <Authors>vrix.yan</Authors>
