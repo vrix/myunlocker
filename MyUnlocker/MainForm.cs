@@ -1,87 +1,117 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Drawing.Drawing2D;
 
 namespace MyUnlocker;
 
 public sealed class MainForm : Form
 {
-    private readonly TextBox _path = new() { Dock = DockStyle.Fill, PlaceholderText = "选择或拖入无法删除的文件/目录" };
-    private readonly Button _browse = new() { Text = "浏览…", AutoSize = true };
-    private readonly Button _browseFolder = new() { Text = "选择目录…", AutoSize = true };
-    private readonly Button _scan = new() { Text = "查找占用", AutoSize = true };
-    private readonly Button _kill = new() { Text = "结束选中进程", AutoSize = true, Enabled = false };
-    private readonly Button _delete = new() { Text = "删除目标", AutoSize = true };
-    private readonly Button _killAndDelete = new() { Text = "解锁并删除", AutoSize = true, BackColor = Color.FromArgb(218, 70, 70), ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
-    private readonly Button _installMenu = new() { Text = "添加右键菜单", AutoSize = true };
-    private readonly Button _removeMenu = new() { Text = "移除右键菜单", AutoSize = true };
-    private readonly Button _about = new() { Text = "关于", AutoSize = true };
-    private readonly ListView _processes = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, CheckBoxes = true };
-    private readonly Label _status = new() { AutoSize = true, ForeColor = Color.DimGray };
+    private static readonly Color CanvasColor = Color.FromArgb(247, 248, 250);
+    private static readonly Color BorderColor = Color.FromArgb(215, 220, 225);
+    private static readonly Color PrimaryColor = Color.FromArgb(0, 126, 154);
+    private static readonly Color DangerColor = Color.FromArgb(232, 56, 66);
+    private static readonly Color TextColor = Color.FromArgb(35, 39, 43);
+    private static readonly Color MutedColor = Color.FromArgb(105, 112, 119);
+
+    private readonly TextBox _path = new()
+    {
+        BorderStyle = BorderStyle.None,
+        Dock = DockStyle.Fill,
+        Font = new Font("Segoe UI", 11F),
+        PlaceholderText = "选择或拖入无法删除的文件/目录"
+    };
+    private readonly RoundedButton _browse = CreateButton("选择文件", PrimaryColor, Color.White, PrimaryColor, 142);
+    private readonly RoundedButton _browseFolder = CreateButton("选择文件夹", Color.White, TextColor, BorderColor, 142);
+    private readonly RoundedButton _scan = CreateButton("扫描占用", PrimaryColor, Color.White, PrimaryColor, 142, icon: ButtonIcon.Search);
+    private readonly RoundedButton _kill = CreateButton("结束选中进程", Color.White, TextColor, BorderColor, 164, icon: ButtonIcon.Stop);
+    private readonly RoundedButton _killAndDelete = CreateButton("解锁并删除", DangerColor, Color.White, DangerColor, 154, icon: ButtonIcon.Delete);
+    private readonly RoundedButton _contextMenuButton = CreateButton("右键菜单", Color.White, TextColor, BorderColor, 104, 38);
+    private readonly RoundedButton _about = CreateButton("关于", Color.White, TextColor, BorderColor, 72, 38);
+    private readonly RoundedLabel _scanBadge = new()
+    {
+        Text = "扫描完成",
+        AutoSize = true,
+        BackColor = Color.FromArgb(231, 248, 249),
+        ForeColor = PrimaryColor,
+        Font = new Font("Segoe UI", 9.5F),
+        Padding = new Padding(10, 6, 10, 6),
+        Margin = new Padding(12, 1, 0, 0),
+        Visible = false
+    };
+    private readonly DataGridView _processes = new()
+    {
+        Dock = DockStyle.Fill,
+        AllowUserToAddRows = false,
+        AllowUserToDeleteRows = false,
+        AllowUserToResizeRows = false,
+        AutoGenerateColumns = false,
+        BackgroundColor = Color.White,
+        BorderStyle = BorderStyle.None,
+        CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
+        ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None,
+        ColumnHeadersHeight = 52,
+        ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
+        EnableHeadersVisualStyles = false,
+        GridColor = Color.FromArgb(229, 232, 235),
+        MultiSelect = false,
+        RowHeadersVisible = false,
+        RowTemplate = { Height = 58 },
+        SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+        BackColor = Color.White,
+        ForeColor = TextColor,
+        Font = new Font("Segoe UI", 10.5F)
+    };
+    private readonly Label _status = new()
+    {
+        AutoEllipsis = true,
+        Dock = DockStyle.Fill,
+        ForeColor = TextColor,
+        Font = new Font("Segoe UI", 9.5F),
+        TextAlign = ContentAlignment.MiddleLeft,
+        Text = "请选择或拖入需要检查的文件或文件夹。"
+    };
+    private readonly ToolStripMenuItem _installMenu = new("添加右键菜单");
+    private readonly ToolStripMenuItem _removeMenu = new("移除右键菜单");
 
     public MainForm(string? initialPath)
     {
         Text = $"MyUnlocker {Application.ProductVersion}";
-        MinimumSize = new Size(720, 430);
-        Size = new Size(820, 500);
+        Font = new Font("Segoe UI", 10F);
+        ForeColor = TextColor;
+        BackColor = CanvasColor;
+        MinimumSize = new Size(1100, 700);
+        Size = new Size(1280, 820);
         StartPosition = FormStartPosition.CenterScreen;
 
-        _processes.Columns.Add("程序", 250);
-        _processes.Columns.Add("PID", 90);
-        _processes.Columns.Add("进程名", 180);
-        _processes.Columns.Add("类型", 120);
-        _processes.ItemChecked += (_, _) => BeginInvoke(() => _kill.Enabled = _processes.CheckedItems.Count > 0);
+        ConfigureProcessGrid();
 
-        var pathRow = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 3, Padding = new Padding(0, 0, 0, 8) };
-        pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        pathRow.Controls.Add(_path, 0, 0);
-        pathRow.Controls.Add(_browse, 1, 0);
-        pathRow.Controls.Add(_browseFolder, 2, 0);
-
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 8, 0, 8) };
-        actions.Controls.AddRange([_scan, _kill, _delete, _killAndDelete, _installMenu, _removeMenu, _about]);
-
-        var header = new Label
-        {
-            Text = "占用此目标的进程",
-            AutoSize = true,
-            Font = new Font(Font, FontStyle.Bold),
-            Padding = new Padding(0, 5, 0, 5)
-        };
-
-        var footer = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.TopDown };
-        footer.Controls.Add(_status);
-
+        var targetCard = BuildTargetCard();
+        var processCard = BuildProcessCard();
+        var footer = BuildFooter();
         var content = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(16),
+            BackColor = CanvasColor,
+            Padding = new Padding(28, 26, 28, 12),
             ColumnCount = 1,
-            RowCount = 5
+            RowCount = 3
         };
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        content.RowStyles.Add(new RowStyle(SizeType.Absolute, 260));
         content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        pathRow.Dock = DockStyle.Fill;
-        actions.Dock = DockStyle.Fill;
-        header.Dock = DockStyle.Fill;
-        footer.Dock = DockStyle.Fill;
-        content.Controls.Add(pathRow, 0, 0);
-        content.Controls.Add(actions, 0, 1);
-        content.Controls.Add(header, 0, 2);
-        content.Controls.Add(_processes, 0, 3);
-        content.Controls.Add(footer, 0, 4);
+        content.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
+        content.Controls.Add(targetCard, 0, 0);
+        content.Controls.Add(processCard, 0, 1);
+        content.Controls.Add(footer, 0, 2);
         Controls.Add(content);
 
+        var contextMenu = new ContextMenuStrip { Font = Font };
+        contextMenu.Items.AddRange([_installMenu, _removeMenu]);
+        _contextMenuButton.Click += (_, _) => contextMenu.Show(_contextMenuButton, new Point(0, _contextMenuButton.Height));
         _browse.Click += (_, _) => Browse();
         _browseFolder.Click += (_, _) => BrowseFolder();
         _scan.Click += async (_, _) => await ScanAsync();
         _kill.Click += async (_, _) => await KillSelectedAsync(deleteAfter: false);
-        _delete.Click += async (_, _) => await DeleteTargetAsync();
         _killAndDelete.Click += async (_, _) => await KillSelectedAsync(deleteAfter: true);
         _installMenu.Click += (_, _) => RegisterContextMenu();
         _removeMenu.Click += (_, _) => UnregisterContextMenu();
@@ -94,12 +124,233 @@ public sealed class MainForm : Form
         UpdateContextMenuButtons();
     }
 
+    private CardPanel BuildTargetCard()
+    {
+        var title = new Label
+        {
+            Text = "选择目标",
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI Semibold", 18F),
+            ForeColor = TextColor,
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+        var pathBorder = new RoundedPanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.White,
+            BorderColor = Color.FromArgb(198, 204, 210),
+            CornerRadius = 8,
+            Padding = new Padding(16, 16, 16, 10),
+            Margin = new Padding(0, 0, 14, 0)
+        };
+        pathBorder.Controls.Add(_path);
+
+        var pathRow = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Color.White, ColumnCount = 3, Margin = Padding.Empty };
+        pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 156));
+        pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 156));
+        pathRow.Controls.Add(pathBorder, 0, 0);
+        pathRow.Controls.Add(_browse, 1, 0);
+        pathRow.Controls.Add(_browseFolder, 2, 0);
+
+        var dropZone = new DashedPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 16, 0, 0), Padding = new Padding(2) };
+        dropZone.Controls.Add(new Label
+        {
+            Text = "⇩   拖入文件或文件夹，自动开始扫描",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.FromArgb(130, 136, 142),
+            Font = new Font("Segoe UI", 12F),
+            TextAlign = ContentAlignment.MiddleCenter
+        });
+
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.Controls.Add(title, 0, 0);
+        layout.Controls.Add(pathRow, 0, 1);
+        layout.Controls.Add(dropZone, 0, 2);
+
+        var card = CreateCard(new Padding(26, 18, 26, 22), new Padding(0, 0, 0, 12));
+        card.Controls.Add(layout);
+        return card;
+    }
+
+    private CardPanel BuildProcessCard()
+    {
+        var titleRow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight,
+            Margin = Padding.Empty
+        };
+        titleRow.Controls.Add(new Label
+        {
+            Text = "占用此目标的进程",
+            AutoSize = true,
+            Font = new Font("Segoe UI Semibold", 17F),
+            ForeColor = TextColor,
+            Margin = new Padding(0, 7, 0, 0)
+        });
+        titleRow.Controls.Add(_scanBadge);
+
+        var actions = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.White,
+            AutoSize = true,
+            WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight,
+            Margin = Padding.Empty
+        };
+        actions.Controls.AddRange([_scan, _kill, _killAndDelete]);
+
+        var header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.Controls.Add(titleRow, 0, 0);
+        header.Controls.Add(actions, 1, 0);
+
+        var gridBorder = new RoundedPanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.White,
+            BorderColor = Color.FromArgb(188, 196, 204),
+            CornerRadius = 7,
+            Padding = new Padding(1)
+        };
+        gridBorder.Controls.Add(_processes);
+
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Color.Transparent, ColumnCount = 1, RowCount = 2 };
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.Controls.Add(header, 0, 0);
+        layout.Controls.Add(gridBorder, 0, 1);
+
+        var card = CreateCard(new Padding(26, 18, 26, 26), new Padding(0, 12, 0, 10));
+        card.Controls.Add(layout);
+        return card;
+    }
+
+    private Control BuildFooter()
+    {
+        var statusRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+        statusRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 28));
+        statusRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        statusRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        statusRow.Controls.Add(new Label
+        {
+            Text = "●",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.FromArgb(20, 184, 166),
+            Font = new Font("Segoe UI", 12F),
+            TextAlign = ContentAlignment.MiddleLeft
+        }, 0, 0);
+        statusRow.Controls.Add(_status, 1, 0);
+
+        var right = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight,
+            Margin = Padding.Empty
+        };
+        right.Controls.Add(new Label
+        {
+            Text = "vrix.yan  ·  vrix@163.com  ·  © 2026 cn.damaho",
+            AutoSize = true,
+            ForeColor = MutedColor,
+            Margin = new Padding(0, 9, 12, 0)
+        });
+        right.Controls.Add(_contextMenuButton);
+        right.Controls.Add(_about);
+
+        var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        footer.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        footer.Controls.Add(statusRow, 0, 0);
+        footer.Controls.Add(right, 1, 0);
+        return footer;
+    }
+
+    private static CardPanel CreateCard(Padding padding, Padding margin) => new()
+    {
+        Dock = DockStyle.Fill,
+        Padding = padding,
+        Margin = margin
+    };
+
+    private static RoundedButton CreateButton(string text, Color backColor, Color foreColor, Color borderColor, int width, int height = 52, ButtonIcon icon = ButtonIcon.None) => new()
+    {
+        Text = text,
+        Width = width,
+        Height = height,
+        BackColor = backColor,
+        ForeColor = foreColor,
+        BorderColor = borderColor,
+        Font = new Font("Segoe UI Semibold", 10F),
+        Margin = new Padding(6, 0, 0, 0),
+        Cursor = Cursors.Hand,
+        Icon = icon
+    };
+
     protected override async void OnShown(EventArgs e)
     {
         base.OnShown(e);
         if (TargetOperations.Exists(_path.Text))
             await ScanAsync();
     }
+
+    private void ConfigureProcessGrid()
+    {
+        _processes.ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle
+        {
+            BackColor = Color.FromArgb(250, 250, 250),
+            ForeColor = TextColor,
+            Font = new Font("Segoe UI Semibold", 10.5F),
+            Alignment = DataGridViewContentAlignment.MiddleLeft,
+            Padding = new Padding(10, 0, 0, 0),
+            SelectionBackColor = Color.FromArgb(250, 250, 250),
+            SelectionForeColor = TextColor
+        };
+        _processes.DefaultCellStyle = new DataGridViewCellStyle
+        {
+            BackColor = Color.White,
+            ForeColor = TextColor,
+            SelectionBackColor = Color.FromArgb(232, 247, 249),
+            SelectionForeColor = TextColor,
+            Alignment = DataGridViewContentAlignment.MiddleLeft,
+            Padding = new Padding(10, 0, 0, 0)
+        };
+        _processes.Columns.Add(new DataGridViewCheckBoxColumn
+        {
+            Width = 56,
+            AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
+            FlatStyle = FlatStyle.Flat,
+            Resizable = DataGridViewTriState.False
+        });
+        _processes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "程序", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 34 });
+        _processes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "PID", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 14 });
+        _processes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "进程名", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 28 });
+        _processes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "类型", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 24 });
+        _processes.CurrentCellDirtyStateChanged += (_, _) =>
+        {
+            if (_processes.IsCurrentCellDirty)
+                _processes.CommitEdit(DataGridViewDataErrorContexts.Commit);
+        };
+        _processes.CellValueChanged += (_, e) =>
+        {
+            if (e.ColumnIndex == 0)
+                _kill.Enabled = HasCheckedProcesses();
+        };
+    }
+
+    private bool HasCheckedProcesses() => _processes.Rows.Cast<DataGridViewRow>()
+        .Any(row => row.Cells[0].Value is true);
 
     private void EnableManagedDrop(Control control)
     {
@@ -148,22 +399,20 @@ public sealed class MainForm : Form
             return;
         }
 
+        _scanBadge.Visible = false;
         SetBusy(true, "正在查找占用进程…");
         try
         {
             var found = await Task.Run(() => LockDetector.FindLockingProcesses(path));
-            _processes.Items.Clear();
+            _processes.Rows.Clear();
             foreach (var process in found)
             {
-                var item = new ListViewItem([process.DisplayName, process.ProcessId.ToString(), process.Name, process.Type])
-                {
-                    Tag = process,
-                    Checked = true
-                };
-                _processes.Items.Add(item);
+                var index = _processes.Rows.Add(true, process.DisplayName, process.ProcessId, process.Name, process.Type);
+                _processes.Rows[index].Tag = process;
             }
+            _scanBadge.Visible = true;
             _status.Text = found.Count > 0
-                ? $"找到 {found.Count} 个占用进程。"
+                ? $"找到 {found.Count} 个占用进程，请保存工作后再结束进程。"
                 : path.StartsWith(@"\\", StringComparison.Ordinal)
                     ? "未发现本机占用进程；服务器或其他电脑上的占用需在文件服务器端处理。"
                     : "未发现进程占用；目标仍可能受只读属性或访问权限限制，删除时会自动清除只读属性。";
@@ -180,8 +429,9 @@ public sealed class MainForm : Form
 
     private async Task KillSelectedAsync(bool deleteAfter)
     {
-        var selected = _processes.CheckedItems.Cast<ListViewItem>()
-            .Select(item => (LockingProcess)item.Tag!)
+        var selected = _processes.Rows.Cast<DataGridViewRow>()
+            .Where(row => row.Cells[0].Value is true)
+            .Select(row => (LockingProcess)row.Tag!)
             .ToArray();
 
         if (selected.Length > 0)
@@ -266,7 +516,8 @@ public sealed class MainForm : Form
 
     private void ShowDeleteSuccess()
     {
-        _processes.Items.Clear();
+        _processes.Rows.Clear();
+        _scanBadge.Visible = false;
         _status.Text = "删除成功。";
         MessageBox.Show(this, "目标已删除。", "完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
@@ -321,9 +572,8 @@ public sealed class MainForm : Form
         _browse.Enabled = !busy;
         _browseFolder.Enabled = !busy;
         _scan.Enabled = !busy;
-        _delete.Enabled = !busy;
         _killAndDelete.Enabled = !busy;
-        _kill.Enabled = !busy && _processes.CheckedItems.Count > 0;
+        _kill.Enabled = !busy && HasCheckedProcesses();
         if (status is not null) _status.Text = status;
     }
 
@@ -332,5 +582,268 @@ public sealed class MainForm : Form
         MessageBox.Show(this, ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
         _status.Text = title + "。";
     }
+}
 
+internal enum ButtonIcon
+{
+    None,
+    Search,
+    Stop,
+    Delete
+}
+
+internal sealed class CardPanel : Panel
+{
+    public CardPanel()
+    {
+        DoubleBuffered = true;
+        BackColor = Color.Transparent;
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        e.Graphics.Clear(Parent?.BackColor ?? Color.FromArgb(247, 248, 250));
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        var cardBounds = new Rectangle(1, 1, Math.Max(1, Width - 5), Math.Max(1, Height - 5));
+        var shadowBounds = new Rectangle(2, 3, Math.Max(1, Width - 5), Math.Max(1, Height - 5));
+        using var shadowPath = RoundedPanel.CreatePath(shadowBounds, 14);
+        using var cardPath = RoundedPanel.CreatePath(cardBounds, 14);
+        using var shadowBrush = new SolidBrush(Color.FromArgb(14, 64, 74, 84));
+        using var cardBrush = new SolidBrush(Color.White);
+        e.Graphics.FillPath(shadowBrush, shadowPath);
+        e.Graphics.FillPath(cardBrush, cardPath);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        var bounds = new Rectangle(1, 1, Math.Max(1, Width - 5), Math.Max(1, Height - 5));
+        using var path = RoundedPanel.CreatePath(bounds, 14);
+        using var pen = new Pen(Color.FromArgb(223, 227, 231), 1F);
+        e.Graphics.DrawPath(pen, path);
+    }
+}
+
+internal class RoundedPanel : Panel
+{
+    private int _cornerRadius = 10;
+    private Color _borderColor = Color.LightGray;
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public int CornerRadius
+    {
+        get => _cornerRadius;
+        set { _cornerRadius = value; UpdateRegion(); Invalidate(); }
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color BorderColor
+    {
+        get => _borderColor;
+        set { _borderColor = value; Invalidate(); }
+    }
+
+    public RoundedPanel()
+    {
+        DoubleBuffered = true;
+        Resize += (_, _) => UpdateRegion();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        var bounds = new Rectangle(1, 1, Math.Max(1, Width - 3), Math.Max(1, Height - 3));
+        using var path = CreatePath(bounds, CornerRadius);
+        using var pen = new Pen(BorderColor, 1.2F);
+        e.Graphics.DrawPath(pen, path);
+    }
+
+    private void UpdateRegion()
+    {
+        if (Width <= 0 || Height <= 0) return;
+        using var path = CreatePath(ClientRectangle, CornerRadius);
+        Region = new Region(path);
+    }
+
+    internal static GraphicsPath CreatePath(Rectangle rectangle, int radius)
+    {
+        var path = new GraphicsPath();
+        var diameter = Math.Min(radius * 2, Math.Min(rectangle.Width, rectangle.Height));
+        var arc = new Rectangle(rectangle.X, rectangle.Y, diameter, diameter);
+        path.AddArc(arc, 180, 90);
+        arc.X = rectangle.Right - diameter - 1;
+        path.AddArc(arc, 270, 90);
+        arc.Y = rectangle.Bottom - diameter - 1;
+        path.AddArc(arc, 0, 90);
+        arc.X = rectangle.X;
+        path.AddArc(arc, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+}
+
+internal sealed class RoundedButton : Button
+{
+    private Color _borderColor = Color.LightGray;
+    private bool _hovered;
+    private bool _pressed;
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public ButtonIcon Icon { get; set; }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color BorderColor
+    {
+        get => _borderColor;
+        set { _borderColor = value; FlatAppearance.BorderColor = value; Invalidate(); }
+    }
+
+    public RoundedButton()
+    {
+        FlatStyle = FlatStyle.Flat;
+        FlatAppearance.BorderSize = 0;
+        UseVisualStyleBackColor = false;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        TabStop = true;
+    }
+
+    protected override void OnPaint(PaintEventArgs pevent)
+    {
+        var graphics = pevent.Graphics;
+        graphics.Clear(GetSurroundingColor());
+        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        var bounds = new Rectangle(1, 1, Math.Max(1, Width - 3), Math.Max(1, Height - 3));
+        using var path = RoundedPanel.CreatePath(bounds, 8);
+        var background = Enabled
+            ? (_pressed ? Blend(BackColor, Color.Black, 0.08F) : _hovered ? Blend(BackColor, Color.White, 0.10F) : BackColor)
+            : Blend(BackColor, Color.White, 0.55F);
+        var foreground = Enabled ? ForeColor : Color.FromArgb(157, 163, 169);
+        using var brush = new SolidBrush(background);
+        using var pen = new Pen(Enabled ? BorderColor : Color.FromArgb(225, 228, 232), 1F);
+        graphics.FillPath(brush, path);
+        graphics.DrawPath(pen, path);
+
+        const int iconSize = 18;
+        const int gap = 8;
+        var flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+        var textSize = TextRenderer.MeasureText(graphics, Text, Font, Size.Empty, flags);
+        var contentWidth = textSize.Width + (Icon == ButtonIcon.None ? 0 : iconSize + gap);
+        var contentX = (Width - contentWidth) / 2;
+        var textY = (Height - textSize.Height) / 2;
+        if (Icon != ButtonIcon.None)
+        {
+            DrawIcon(graphics, Icon, foreground, new Rectangle(contentX, (Height - iconSize) / 2, iconSize, iconSize));
+            contentX += iconSize + gap;
+        }
+        TextRenderer.DrawText(graphics, Text, Font, new Point(contentX, textY), foreground, flags);
+
+        if (Focused && ShowFocusCues)
+            ControlPaint.DrawFocusRectangle(graphics, Rectangle.Inflate(bounds, -4, -4), foreground, background);
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        base.OnMouseEnter(e);
+        _hovered = true;
+        Invalidate();
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        _hovered = false;
+        _pressed = false;
+        Invalidate();
+    }
+
+    protected override void OnMouseDown(MouseEventArgs mevent)
+    {
+        base.OnMouseDown(mevent);
+        if (mevent.Button == MouseButtons.Left) _pressed = true;
+        Invalidate();
+    }
+
+    protected override void OnMouseUp(MouseEventArgs mevent)
+    {
+        base.OnMouseUp(mevent);
+        _pressed = false;
+        Invalidate();
+    }
+
+    protected override void OnEnabledChanged(EventArgs e)
+    {
+        base.OnEnabledChanged(e);
+        Invalidate();
+    }
+
+    private Color GetSurroundingColor()
+    {
+        for (Control? control = Parent; control is not null; control = control.Parent)
+        {
+            if (control.BackColor != Color.Transparent)
+                return control.BackColor;
+        }
+        return SystemColors.Control;
+    }
+
+    private static Color Blend(Color source, Color target, float amount) => Color.FromArgb(
+        source.A,
+        (int)(source.R + (target.R - source.R) * amount),
+        (int)(source.G + (target.G - source.G) * amount),
+        (int)(source.B + (target.B - source.B) * amount));
+
+    private static void DrawIcon(Graphics graphics, ButtonIcon icon, Color color, Rectangle bounds)
+    {
+        using var pen = new Pen(color, 1.7F) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        if (icon == ButtonIcon.Search)
+        {
+            graphics.DrawEllipse(pen, bounds.X + 1.5F, bounds.Y + 1.5F, 10.5F, 10.5F);
+            graphics.DrawLine(pen, bounds.X + 11F, bounds.Y + 11F, bounds.Right - 1.5F, bounds.Bottom - 1.5F);
+        }
+        else if (icon == ButtonIcon.Stop)
+        {
+            graphics.DrawRectangle(pen, bounds.X + 2.5F, bounds.Y + 2.5F, 12.5F, 12.5F);
+        }
+        else if (icon == ButtonIcon.Delete)
+        {
+            graphics.DrawLine(pen, bounds.X + 2F, bounds.Y + 4.5F, bounds.Right - 2F, bounds.Y + 4.5F);
+            graphics.DrawLine(pen, bounds.X + 6F, bounds.Y + 1.5F, bounds.X + 12F, bounds.Y + 1.5F);
+            graphics.DrawRectangle(pen, bounds.X + 4F, bounds.Y + 5F, 10F, 11F);
+            graphics.DrawLine(pen, bounds.X + 7F, bounds.Y + 8F, bounds.X + 7F, bounds.Y + 13F);
+            graphics.DrawLine(pen, bounds.X + 11F, bounds.Y + 8F, bounds.X + 11F, bounds.Y + 13F);
+        }
+    }
+}
+
+internal sealed class RoundedLabel : Label
+{
+    public RoundedLabel() => Resize += (_, _) => UpdateRegion();
+
+    private void UpdateRegion()
+    {
+        if (Width <= 0 || Height <= 0) return;
+        using var path = RoundedPanel.CreatePath(ClientRectangle, 10);
+        Region = new Region(path);
+    }
+}
+
+internal sealed class DashedPanel : Panel
+{
+    public DashedPanel()
+    {
+        BackColor = Color.White;
+        DoubleBuffered = true;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        using var path = RoundedPanel.CreatePath(new Rectangle(1, 1, Math.Max(1, Width - 3), Math.Max(1, Height - 3)), 8);
+        using var pen = new Pen(Color.FromArgb(156, 165, 174), 1.2F) { DashStyle = DashStyle.Dash };
+        e.Graphics.DrawPath(pen, path);
+    }
 }
