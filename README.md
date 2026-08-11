@@ -22,5 +22,7 @@ MyUnlocker 主界面默认以普通权限运行，因此支持从资源管理器
 ```powershell
 dotnet build MyUnlocker.slnx -c Release
 dotnet run --project MyUnlocker.Tests -c Release
-dotnet publish MyUnlocker -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+.\build-release.ps1
 ```
+
+发布脚本会生成 `artifacts/win-x64/MyUnlocker.exe` 和 `MyUnlocker.zip`，并校验分发程序版本与项目版本一致。
