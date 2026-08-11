@@ -166,7 +166,7 @@ public sealed class MainForm : Form
                 ? $"找到 {found.Count} 个占用进程。"
                 : path.StartsWith(@"\\", StringComparison.Ordinal)
                     ? "未发现本机占用进程；服务器或其他电脑上的占用需在文件服务器端处理。"
-                    : "未发现已注册的占用进程；可以直接尝试删除。";
+                    : "未发现进程占用；目标仍可能受只读属性或访问权限限制，删除时会自动清除只读属性。";
         }
         catch (Exception ex)
         {
