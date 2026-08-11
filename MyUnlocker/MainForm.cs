@@ -16,7 +16,9 @@ public sealed class MainForm : Form
     private readonly TextBox _path = new()
     {
         BorderStyle = BorderStyle.None,
-        Dock = DockStyle.Fill,
+        Anchor = AnchorStyles.Left | AnchorStyles.Right,
+        AutoSize = false,
+        Height = 30,
         Font = new Font("Segoe UI", 11F),
         PlaceholderText = "选择或拖入无法删除的文件/目录"
     };
@@ -136,14 +138,29 @@ public sealed class MainForm : Form
         };
         var pathBorder = new RoundedPanel
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
+            Height = 56,
+            MinimumSize = new Size(0, 56),
+            MaximumSize = new Size(0, 56),
             BackColor = Color.White,
-            BorderColor = Color.FromArgb(198, 204, 210),
+            BorderColor = Color.FromArgb(185, 191, 197),
             CornerRadius = 8,
             Padding = new Padding(16, 16, 16, 10),
             Margin = new Padding(0, 0, 14, 0)
         };
         pathBorder.Controls.Add(_path);
+        void PositionPathBox()
+        {
+            const int horizontalInset = 16;
+            const int height = 30;
+            _path.Bounds = new Rectangle(
+                horizontalInset,
+                Math.Max(1, (pathBorder.ClientSize.Height - height) / 2),
+                Math.Max(1, pathBorder.ClientSize.Width - horizontalInset * 2),
+                height);
+        }
+        pathBorder.SizeChanged += (_, _) => PositionPathBox();
+        PositionPathBox();
 
         var pathRow = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Color.White, ColumnCount = 3, Margin = Padding.Empty };
         pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -153,7 +170,7 @@ public sealed class MainForm : Form
         pathRow.Controls.Add(_browse, 1, 0);
         pathRow.Controls.Add(_browseFolder, 2, 0);
 
-        var dropZone = new DashedPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 16, 0, 0), Padding = new Padding(2) };
+        var dropZone = new DashedPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 16, 0, 0), Padding = new Padding(4) };
         dropZone.Controls.Add(new Label
         {
             Text = "⇩   拖入文件或文件夹，自动开始扫描",
@@ -173,6 +190,20 @@ public sealed class MainForm : Form
 
         var card = CreateCard(new Padding(26, 18, 26, 22), new Padding(0, 0, 0, 12));
         card.Controls.Add(layout);
+        var pathBottomBorder = new Panel { Height = 1, BackColor = pathBorder.BorderColor, TabStop = false };
+        card.Controls.Add(pathBottomBorder);
+        void PositionPathBottomBorder()
+        {
+            var position = card.PointToClient(pathBorder.PointToScreen(new Point(2, pathBorder.ClientSize.Height - 2)));
+            pathBottomBorder.Bounds = new Rectangle(
+                position.X,
+                position.Y,
+                Math.Max(1, pathBorder.Width - 4),
+                1);
+            pathBottomBorder.BringToFront();
+        }
+        card.Layout += (_, _) => PositionPathBottomBorder();
+        PositionPathBottomBorder();
         return card;
     }
 
@@ -217,11 +248,12 @@ public sealed class MainForm : Form
         {
             Dock = DockStyle.Fill,
             BackColor = Color.White,
-            BorderColor = Color.FromArgb(188, 196, 204),
+            BorderColor = Color.FromArgb(204, 209, 214),
             CornerRadius = 7,
-            Padding = new Padding(1)
+            Padding = new Padding(2)
         };
         gridBorder.Controls.Add(_processes);
+        AddEdgeBorders(gridBorder, gridBorder.BorderColor);
 
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Color.Transparent, ColumnCount = 1, RowCount = 2 };
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
@@ -283,6 +315,25 @@ public sealed class MainForm : Form
         Padding = padding,
         Margin = margin
     };
+
+    private static void AddEdgeBorders(Control host, Color color)
+    {
+        var edges = Enumerable.Range(0, 4)
+            .Select(_ => new Panel { BackColor = color, TabStop = false })
+            .ToArray();
+        void PositionEdges()
+        {
+            edges[0].Bounds = new Rectangle(0, 0, host.ClientSize.Width, 1);
+            edges[1].Bounds = new Rectangle(0, Math.Max(0, host.ClientSize.Height - 2), host.ClientSize.Width, 1);
+            edges[2].Bounds = new Rectangle(0, 0, 1, host.ClientSize.Height);
+            edges[3].Bounds = new Rectangle(Math.Max(0, host.ClientSize.Width - 1), 0, 1, host.ClientSize.Height);
+        }
+        host.Controls.AddRange(edges);
+        foreach (var edge in edges)
+            edge.BringToFront();
+        host.SizeChanged += (_, _) => PositionEdges();
+        PositionEdges();
+    }
 
     private static RoundedButton CreateButton(string text, Color backColor, Color foreColor, Color borderColor, int width, int height = 52, ButtonIcon icon = ButtonIcon.None) => new()
     {
@@ -654,17 +705,29 @@ internal class RoundedPanel : Panel
     {
         base.OnPaint(e);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        var bounds = new Rectangle(1, 1, Math.Max(1, Width - 3), Math.Max(1, Height - 3));
+        var bounds = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
         using var path = CreatePath(bounds, CornerRadius);
-        using var pen = new Pen(BorderColor, 1.2F);
+        using var pen = new Pen(BorderColor, 1F);
         e.Graphics.DrawPath(pen, path);
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        e.Graphics.Clear(Parent?.BackColor == Color.Transparent ? Color.White : Parent?.BackColor ?? Color.White);
+        var outerBounds = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+        var innerBounds = new Rectangle(2, 2, Math.Max(1, Width - 5), Math.Max(1, Height - 5));
+        using var outerPath = CreatePath(outerBounds, CornerRadius);
+        using var innerPath = CreatePath(innerBounds, Math.Max(1, CornerRadius - 2));
+        using var borderBrush = new SolidBrush(BorderColor);
+        using var fillBrush = new SolidBrush(BackColor);
+        e.Graphics.FillPath(borderBrush, outerPath);
+        e.Graphics.FillPath(fillBrush, innerPath);
     }
 
     private void UpdateRegion()
     {
-        if (Width <= 0 || Height <= 0) return;
-        using var path = CreatePath(ClientRectangle, CornerRadius);
-        Region = new Region(path);
+        Region = null;
     }
 
     internal static GraphicsPath CreatePath(Rectangle rectangle, int radius)
@@ -834,7 +897,7 @@ internal sealed class DashedPanel : Panel
 {
     public DashedPanel()
     {
-        BackColor = Color.White;
+        BackColor = Color.FromArgb(250, 251, 252);
         DoubleBuffered = true;
     }
 
@@ -842,8 +905,12 @@ internal sealed class DashedPanel : Panel
     {
         base.OnPaint(e);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var path = RoundedPanel.CreatePath(new Rectangle(1, 1, Math.Max(1, Width - 3), Math.Max(1, Height - 3)), 8);
-        using var pen = new Pen(Color.FromArgb(156, 165, 174), 1.2F) { DashStyle = DashStyle.Dash };
+        using var path = RoundedPanel.CreatePath(new Rectangle(1, 1, Math.Max(1, Width - 3), Math.Max(1, Height - 3)), 9);
+        using var pen = new Pen(Color.FromArgb(181, 187, 193), 1.2F)
+        {
+            DashStyle = DashStyle.Custom,
+            DashPattern = [5F, 4F]
+        };
         e.Graphics.DrawPath(pen, path);
     }
 }
