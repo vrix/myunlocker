@@ -22,5 +22,9 @@ MyUnlocker 主界面默认以普通权限运行，因此支持从资源管理器
 ```powershell
 dotnet build MyUnlocker.slnx -c Release
 dotnet run --project MyUnlocker.Tests -c Release
-dotnet publish MyUnlocker -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+.\build-release.ps1
 ```
+
+发布脚本会编译并调用 MySignTool 签名主程序，生成便携 ZIP，再调用 NSIS 制作并签名安装包。安装包输出到 `artifacts/installer`，文件名包含版本号、发布时间和 Git commit ID。
+
+运行前需要在 MySignTool GUI 中把 `artifacts/win-x64` 添加为“通用目录”项目并保存默认证书。默认自动查找同级 `signtoolgui` 项目的 Release CLI 和标准 NSIS 安装路径，也可通过 `MYSIGNTOOL_CLI`、`MYSIGNTOOL_PROJECT`、`MAKENSIS_EXE` 环境变量覆盖。

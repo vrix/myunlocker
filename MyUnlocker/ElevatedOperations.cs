@@ -4,8 +4,22 @@ using System.Security;
 
 namespace MyUnlocker;
 
+public enum ElevatedOperationResult
+{
+    Succeeded,
+    Canceled,
+    AccessDenied,
+    SharingViolation,
+    NotFound,
+    Failed
+}
+
 public static class ElevatedOperations
 {
+    private const int AccessDeniedExitCode = 2;
+    private const int SharingViolationExitCode = 3;
+    private const int NotFoundExitCode = 4;
+
     public static bool TryRunCommand(string[] args, out int exitCode)
     {
         exitCode = 1;
@@ -25,24 +39,33 @@ public static class ElevatedOperations
                 return true;
             }
         }
-        catch
+        catch (Exception exception)
         {
-            exitCode = 1;
+            exitCode = GetFailureExitCode(exception);
             return true;
         }
         return false;
     }
 
-    public static bool Delete(string path) => RunElevated("--elevated-delete", path);
+    public static ElevatedOperationResult Delete(string path) => RunElevated("--elevated-delete", path);
 
-    public static bool Kill(IEnumerable<int> processIds) =>
+    public static ElevatedOperationResult Kill(IEnumerable<int> processIds) =>
         RunElevated("--elevated-kill", string.Join(',', processIds));
+
+    public static string GetFailureMessage(ElevatedOperationResult result) => result switch
+    {
+        ElevatedOperationResult.Canceled => "管理员授权已取消。",
+        ElevatedOperationResult.AccessDenied => "管理员进程仍被系统拒绝访问，请检查目标的所有者或访问控制权限。",
+        ElevatedOperationResult.SharingViolation => "目标仍被其他进程占用。",
+        ElevatedOperationResult.NotFound => "目标在操作期间已不存在。",
+        _ => "管理员操作失败。"
+    };
 
     public static bool IsAccessDenied(Exception exception) =>
         exception is UnauthorizedAccessException or SecurityException ||
         exception is Win32Exception { NativeErrorCode: 5 };
 
-    private static bool RunElevated(string operation, string argument)
+    private static ElevatedOperationResult RunElevated(string operation, string argument)
     {
         using var process = new Process
         {
@@ -59,13 +82,31 @@ public static class ElevatedOperations
         try
         {
             if (!process.Start())
-                return false;
+                return ElevatedOperationResult.Failed;
             process.WaitForExit();
-            return process.ExitCode == 0;
+            return process.ExitCode switch
+            {
+                0 => ElevatedOperationResult.Succeeded,
+                AccessDeniedExitCode => ElevatedOperationResult.AccessDenied,
+                SharingViolationExitCode => ElevatedOperationResult.SharingViolation,
+                NotFoundExitCode => ElevatedOperationResult.NotFound,
+                _ => ElevatedOperationResult.Failed
+            };
         }
         catch (Win32Exception exception) when (exception.NativeErrorCode == 1223)
         {
-            return false;
+            return ElevatedOperationResult.Canceled;
         }
+    }
+
+    private static int GetFailureExitCode(Exception exception)
+    {
+        if (IsAccessDenied(exception))
+            return AccessDeniedExitCode;
+        if (exception is FileNotFoundException or DirectoryNotFoundException)
+            return NotFoundExitCode;
+        if (exception is IOException && (exception.HResult & 0xffff) is 32 or 33)
+            return SharingViolationExitCode;
+        return 1;
     }
 }
