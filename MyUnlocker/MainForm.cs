@@ -143,7 +143,7 @@ public sealed class MainForm : Form
             MinimumSize = new Size(0, 56),
             MaximumSize = new Size(0, 56),
             BackColor = Color.White,
-            BorderColor = Color.FromArgb(185, 191, 197),
+            BorderColor = Color.FromArgb(169, 177, 185),
             CornerRadius = 8,
             Padding = new Padding(16, 16, 16, 10),
             Margin = new Padding(0, 0, 14, 0)
@@ -190,16 +190,16 @@ public sealed class MainForm : Form
 
         var card = CreateCard(new Padding(26, 18, 26, 22), new Padding(0, 0, 0, 12));
         card.Controls.Add(layout);
-        var pathBottomBorder = new Panel { Height = 1, BackColor = pathBorder.BorderColor, TabStop = false };
+        var pathBottomBorder = new Panel { Height = 2, BackColor = pathBorder.BorderColor, TabStop = false };
         card.Controls.Add(pathBottomBorder);
         void PositionPathBottomBorder()
         {
-            var position = card.PointToClient(pathBorder.PointToScreen(new Point(2, pathBorder.ClientSize.Height - 2)));
+            var position = card.PointToClient(pathBorder.PointToScreen(new Point(2, pathBorder.ClientSize.Height - 3)));
             pathBottomBorder.Bounds = new Rectangle(
                 position.X,
                 position.Y,
                 Math.Max(1, pathBorder.Width - 4),
-                1);
+                2);
             pathBottomBorder.BringToFront();
         }
         card.Layout += (_, _) => PositionPathBottomBorder();
