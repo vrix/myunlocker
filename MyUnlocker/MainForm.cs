@@ -49,8 +49,8 @@ public sealed class MainForm : Form
         AutoGenerateColumns = false,
         BackgroundColor = Color.White,
         BorderStyle = BorderStyle.None,
-        CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
-        ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None,
+        CellBorderStyle = DataGridViewCellBorderStyle.Single,
+        ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single,
         ColumnHeadersHeight = 52,
         ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
         EnableHeadersVisualStyles = false,
@@ -74,6 +74,7 @@ public sealed class MainForm : Form
     };
     private readonly ToolStripMenuItem _installMenu = new("添加右键菜单");
     private readonly ToolStripMenuItem _removeMenu = new("移除右键菜单");
+    private readonly Dictionary<int, Bitmap> _processIcons = [];
 
     public MainForm(string? initialPath)
     {
@@ -155,7 +156,7 @@ public sealed class MainForm : Form
             const int height = 30;
             _path.Bounds = new Rectangle(
                 horizontalInset,
-                Math.Max(1, (pathBorder.ClientSize.Height - height) / 2),
+                Math.Max(1, (pathBorder.ClientSize.Height - height) / 2 + 2),
                 Math.Max(1, pathBorder.ClientSize.Width - horizontalInset * 2),
                 height);
         }
@@ -190,20 +191,6 @@ public sealed class MainForm : Form
 
         var card = CreateCard(new Padding(26, 18, 26, 22), new Padding(0, 0, 0, 12));
         card.Controls.Add(layout);
-        var pathBottomBorder = new Panel { Height = 2, BackColor = pathBorder.BorderColor, TabStop = false };
-        card.Controls.Add(pathBottomBorder);
-        void PositionPathBottomBorder()
-        {
-            var position = card.PointToClient(pathBorder.PointToScreen(new Point(2, pathBorder.ClientSize.Height - 3)));
-            pathBottomBorder.Bounds = new Rectangle(
-                position.X,
-                position.Y,
-                Math.Max(1, pathBorder.Width - 4),
-                2);
-            pathBottomBorder.BringToFront();
-        }
-        card.Layout += (_, _) => PositionPathBottomBorder();
-        PositionPathBottomBorder();
         return card;
     }
 
@@ -377,17 +364,29 @@ public sealed class MainForm : Form
             Alignment = DataGridViewContentAlignment.MiddleLeft,
             Padding = new Padding(10, 0, 0, 0)
         };
-        _processes.Columns.Add(new DataGridViewCheckBoxColumn
+        var selectionColumn = new DataGridViewCheckBoxColumn
         {
             Width = 56,
             AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
             FlatStyle = FlatStyle.Flat,
             Resizable = DataGridViewTriState.False
-        });
+        };
+        selectionColumn.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleCenter;
+        selectionColumn.HeaderCell.Style.Padding = Padding.Empty;
+        _processes.Columns.Add(selectionColumn);
         _processes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "程序", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 34 });
-        _processes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "PID", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 14 });
-        _processes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "进程名", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 28 });
-        _processes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "类型", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 24 });
+        _processes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "PID", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 19 });
+        _processes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "进程名", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 22 });
+        _processes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "类型", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 25 });
+        _processes.CellPainting += PaintSelectionHeader;
+        _processes.CellPainting += PaintProcessCell;
+        _processes.ColumnHeaderMouseClick += (_, e) =>
+        {
+            if (e.ColumnIndex != 0) return;
+            var check = _processes.Rows.Cast<DataGridViewRow>().Any(row => row.Cells[0].Value is not true);
+            foreach (DataGridViewRow row in _processes.Rows)
+                row.Cells[0].Value = check;
+        };
         _processes.CurrentCellDirtyStateChanged += (_, _) =>
         {
             if (_processes.IsCurrentCellDirty)
@@ -398,6 +397,77 @@ public sealed class MainForm : Form
             if (e.ColumnIndex == 0)
                 _kill.Enabled = HasCheckedProcesses();
         };
+    }
+
+    private static void PaintSelectionHeader(object? sender, DataGridViewCellPaintingEventArgs e)
+    {
+        if (e.RowIndex != -1 || e.ColumnIndex != 0 || e.Graphics is not { } graphics) return;
+        e.Paint(e.CellBounds, DataGridViewPaintParts.Background | DataGridViewPaintParts.Border);
+        const int size = 18;
+        var bounds = new Rectangle(
+            e.CellBounds.Left + (e.CellBounds.Width - size) / 2,
+            e.CellBounds.Top + (e.CellBounds.Height - size) / 2,
+            size,
+            size);
+        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        using var path = RoundedPanel.CreatePath(bounds, 4);
+        using var pen = new Pen(Color.FromArgb(145, 151, 157), 1.4F);
+        graphics.DrawPath(pen, path);
+        e.Handled = true;
+    }
+
+    private void PaintProcessCell(object? sender, DataGridViewCellPaintingEventArgs e)
+    {
+        if (e.RowIndex < 0 || e.ColumnIndex != 1 || e.Graphics is not { } graphics) return;
+        e.Paint(e.CellBounds, DataGridViewPaintParts.Background | DataGridViewPaintParts.Border |
+            DataGridViewPaintParts.SelectionBackground | DataGridViewPaintParts.Focus);
+        var text = Convert.ToString(e.FormattedValue) ?? string.Empty;
+        var textX = e.CellBounds.Left + 12;
+        if (_processes.Rows[e.RowIndex].Tag is LockingProcess process &&
+            _processIcons.TryGetValue(process.ProcessId, out var icon))
+        {
+            const int iconSize = 24;
+            graphics.DrawImage(icon, new Rectangle(
+                textX,
+                e.CellBounds.Top + (e.CellBounds.Height - iconSize) / 2,
+                iconSize,
+                iconSize));
+            textX += iconSize + 10;
+        }
+        var selected = (e.State & DataGridViewElementStates.Selected) != 0;
+        var color = selected ? _processes.DefaultCellStyle.SelectionForeColor : _processes.DefaultCellStyle.ForeColor;
+        TextRenderer.DrawText(
+            graphics,
+            text,
+            e.CellStyle?.Font ?? _processes.Font,
+            new Rectangle(textX, e.CellBounds.Top, e.CellBounds.Right - textX - 6, e.CellBounds.Height),
+            color,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+        e.Handled = true;
+    }
+
+    private void ClearProcessIcons()
+    {
+        foreach (var icon in _processIcons.Values)
+            icon.Dispose();
+        _processIcons.Clear();
+    }
+
+    private void CacheProcessIcon(int processId)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            var path = process.MainModule?.FileName;
+            if (string.IsNullOrWhiteSpace(path)) return;
+            using var icon = Icon.ExtractAssociatedIcon(path);
+            if (icon is not null)
+                _processIcons[processId] = icon.ToBitmap();
+        }
+        catch
+        {
+            // 受保护进程可能不允许读取可执行文件路径，不影响占用检测。
+        }
     }
 
     private bool HasCheckedProcesses() => _processes.Rows.Cast<DataGridViewRow>()
@@ -455,9 +525,11 @@ public sealed class MainForm : Form
         try
         {
             var found = await Task.Run(() => LockDetector.FindLockingProcesses(path));
+            ClearProcessIcons();
             _processes.Rows.Clear();
             foreach (var process in found)
             {
+                CacheProcessIcon(process.ProcessId);
                 var index = _processes.Rows.Add(true, process.DisplayName, process.ProcessId, process.Name, process.Type);
                 _processes.Rows[index].Tag = process;
             }
@@ -567,6 +639,7 @@ public sealed class MainForm : Form
 
     private void ShowDeleteSuccess()
     {
+        ClearProcessIcons();
         _processes.Rows.Clear();
         _scanBadge.Visible = false;
         _status.Text = "删除成功。";
@@ -632,6 +705,13 @@ public sealed class MainForm : Form
     {
         MessageBox.Show(this, ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
         _status.Text = title + "。";
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            ClearProcessIcons();
+        base.Dispose(disposing);
     }
 }
 
