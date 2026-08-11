@@ -81,7 +81,7 @@ public sealed class MainForm : Form
         _browseFolder.Click += (_, _) => BrowseFolder();
         _scan.Click += async (_, _) => await ScanAsync();
         _kill.Click += async (_, _) => await KillSelectedAsync(deleteAfter: false);
-        _delete.Click += (_, _) => DeleteTarget();
+        _delete.Click += async (_, _) => await DeleteTargetAsync();
         _killAndDelete.Click += async (_, _) => await KillSelectedAsync(deleteAfter: true);
         _installMenu.Click += (_, _) => RegisterContextMenu();
         _removeMenu.Click += (_, _) => UnregisterContextMenu();
@@ -221,12 +221,12 @@ public sealed class MainForm : Form
         }
 
         if (deleteAfter)
-            DeleteTarget();
+            await DeleteTargetAsync();
         else
             await ScanAsync();
     }
 
-    private void DeleteTarget()
+    private async Task DeleteTargetAsync()
     {
         var path = MappedPathResolver.Resolve(_path.Text);
         _path.Text = path;
@@ -240,15 +240,18 @@ public sealed class MainForm : Form
         if (MessageBox.Show(this, $"确定永久删除此{kind}吗？{Environment.NewLine}{Environment.NewLine}{path}", "确认删除", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK)
             return;
 
+        SetBusy(true, "正在清除只读属性并删除目标…");
         try
         {
-            TargetOperations.Delete(path);
+            await Task.Run(() => TargetOperations.Delete(path));
+            SetBusy(false);
             ShowDeleteSuccess();
         }
         catch (Exception ex) when (ElevatedOperations.IsAccessDenied(ex))
         {
             _status.Text = "删除需要管理员权限，等待 UAC 授权…";
-            var elevated = ElevatedOperations.Delete(path);
+            var elevated = await Task.Run(() => ElevatedOperations.Delete(path));
+            SetBusy(false);
             if (elevated == ElevatedOperationResult.Succeeded)
                 ShowDeleteSuccess();
             else
@@ -256,6 +259,7 @@ public sealed class MainForm : Form
         }
         catch (Exception ex)
         {
+            SetBusy(false);
             ShowError("删除失败", ex);
         }
     }
