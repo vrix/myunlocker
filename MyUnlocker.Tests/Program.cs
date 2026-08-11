@@ -50,6 +50,13 @@ Run("管理员删除命令模式", () =>
     Assert(handled && exitCode == 0 && !File.Exists(path), "管理员删除命令未完成");
 });
 
+Run("管理员命令保留失败类型", () =>
+{
+    var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+    var handled = ElevatedOperations.TryRunCommand(["--elevated-delete", path], out var exitCode);
+    Assert(handled && exitCode == 4, "目标不存在的失败类型不正确");
+});
+
 Run("删除文件", () =>
 {
     var path = Path.GetTempFileName();
@@ -64,6 +71,18 @@ Run("递归删除目录", () =>
     File.WriteAllText(Path.Combine(path, "child", "a.txt"), "test");
     TargetOperations.Delete(path);
     Assert(!Directory.Exists(path), "目录仍然存在");
+});
+
+Run("递归删除含只读文件的目录", () =>
+{
+    var path = Path.Combine(Path.GetTempPath(), "myunlocker-readonly-" + Guid.NewGuid().ToString("N"));
+    var child = Path.Combine(path, "child");
+    var file = Path.Combine(child, "a.txt");
+    Directory.CreateDirectory(child);
+    File.WriteAllText(file, "test");
+    File.SetAttributes(file, File.GetAttributes(file) | FileAttributes.ReadOnly);
+    TargetOperations.Delete(path);
+    Assert(!Directory.Exists(path), "含只读文件的目录仍然存在");
 });
 
 Run("不存在的目标", () =>

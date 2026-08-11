@@ -207,8 +207,8 @@ public sealed class MainForm : Form
             {
                 _status.Text = "部分进程需要管理员权限，等待 UAC 授权…";
                 var elevated = await Task.Run(() => ElevatedOperations.Kill(needsElevation.Select(process => process.ProcessId)));
-                if (!elevated)
-                    failures.Add("管理员操作未完成：授权被取消，或进程拒绝结束。");
+                if (elevated != ElevatedOperationResult.Succeeded)
+                    failures.Add(ElevatedOperations.GetFailureMessage(elevated));
             }
             SetBusy(false);
 
@@ -248,10 +248,11 @@ public sealed class MainForm : Form
         catch (Exception ex) when (ElevatedOperations.IsAccessDenied(ex))
         {
             _status.Text = "删除需要管理员权限，等待 UAC 授权…";
-            if (ElevatedOperations.Delete(path))
+            var elevated = ElevatedOperations.Delete(path);
+            if (elevated == ElevatedOperationResult.Succeeded)
                 ShowDeleteSuccess();
             else
-                ShowError("删除失败", new InvalidOperationException("管理员操作未完成：授权被取消，目标仍被占用，或权限仍然不足。", ex));
+                ShowError("删除失败", new InvalidOperationException(ElevatedOperations.GetFailureMessage(elevated), ex));
         }
         catch (Exception ex)
         {
